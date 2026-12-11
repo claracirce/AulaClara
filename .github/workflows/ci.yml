@@ -1,1 +1,120 @@
 
+
+name: CI — KathFlix
+
+on:
+  push:
+    branches:
+      - main
+
+  pull_request:
+    branches:
+      - main
+
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: 'O que rodar'
+        required: true
+        type: choice
+        default: tudo
+        options:
+          - tudo
+          - unitarios
+          - e2e
+
+      navegador:
+        description: 'Navegador do E2E'
+        required: true
+        type: choice
+        default: chromium
+        options:
+          - todos
+          - chromium
+          - firefox
+          - webkit
+
+jobs:
+  unit:
+    name: Testes unitários
+    if: github.event_name != 'workflow_dispatch' || inputs.suite == 'tudo' || inputs.suite == 'unitarios'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Baixar código
+        uses: actions/checkout@v5
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: Instalar dependências
+        run: |
+          cd kathflix
+          npm ci
+
+      - name: Executar testes unitários
+        run: |
+          cd kathflix
+          npm test
+
+  e2e:
+    name: Testes E2E
+    needs: [unit]
+
+    if: |
+      always() &&
+      (needs.unit.result == 'success' || needs.unit.result == 'skipped') &&
+      (
+        github.event_name != 'workflow_dispatch' ||
+        inputs.suite == 'tudo' ||
+        inputs.suite == 'e2e'
+      )
+
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Baixar código
+        uses: actions/checkout@v5
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: Instalar KathFlix
+        run: |
+          cd kathflix
+          npm ci
+
+      - name: Instalar automação
+        run: |
+          cd Automacao-api
+          yarn install --frozen-lockfile
+
+      - name: Instalar navegadores Playwright
+        run: |
+          cd Automacao-api
+          npx playwright install --with-deps
+
+      - name: Executar testes E2E
+        run: |
+          cd Automacao-api
+
+          if [ "${{ inputs.navegador }}" = "todos" ] || [ -z "${{ inputs.navegador }}" ]; then
+            npx playwright test
+          else
+            npx playwright test --project="${{ inputs.navegador }}"
+          fi
+
+      - name: Publicar relatório
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: playwright-report
+          path: Automacao-api/playwright-report/
+          retention-days: 7
+          if-no-files-found: warn
+s=
